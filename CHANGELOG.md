@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.4.0]
+
+- Add `/effort [level]` — alias for the built-in `/thinking`. Selector with no argument, direct set otherwise, using the same per-model level list and session-scoped change as `/thinking <level>`.
+
 ## [1.3.0]
 
 - Footer is now provider-aware: shown only while the active model's provider is `openrouter` (default `auto` mode), re-evaluated on model switch and cleared when leaving.

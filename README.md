@@ -32,6 +32,7 @@ The repo is public, so no GitHub credentials are needed. Pi runs git with `GIT_T
 | --- | --- |
 | `extensions/usage.ts` | `/usage` — session cost and token report. `/usage` covers the current branch (what the model actually sees); `/usage all` includes every entry in the session file, including abandoned branches. Per-model breakdown, cache hit rate, blended $/M rate, and live context usage. |
 | `extensions/credits.ts` | `/credits` — remaining OpenRouter credits (see below), plus a `credits $4.53` footer status while an OpenRouter model is active. |
+| `extensions/effort.ts` | `/effort [level]` — alias for the built-in `/thinking`: pick a level from a selector or set it directly (`off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`). Session-scoped, like `/thinking <level>`. |
 | `extensions/exit-alias.ts` | `/exit` — alias for the built-in `/quit` (calls `ctx.shutdown()`). |
 
 ## /credits credentials
@@ -103,7 +104,7 @@ pi -e ./extensions/usage.ts
 pi install ./
 ```
 
-Extensions are TypeScript run through jiti, so there is no build step. Host packages (`@earendil-works/pi-coding-agent`, `@earendil-works/pi-tui`) are supplied by Pi and declared as `peerDependencies` — never add them to `dependencies` or bundle them.
+Extensions are TypeScript run through jiti, so there is no build step. Host packages (`@earendil-works/pi-coding-agent`, `@earendil-works/pi-tui`, `@earendil-works/pi-ai`) are supplied by Pi and declared as `peerDependencies` — never add them to `dependencies` or bundle them.
 
 ## Layout
 
@@ -114,6 +115,7 @@ pi-tools/
 ├── CHANGELOG.md
 └── extensions/
     ├── credits.ts
+    ├── effort.ts
     ├── exit-alias.ts
     └── usage.ts
 ```

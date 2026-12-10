@@ -1,13 +1,14 @@
 {
 	"name": "pi-tools",
-	"version": "1.3.0",
+	"version": "1.4.0",
 	"private": true,
-	"description": "Personal Pi (pi-coding-agent) customizations: /usage cost report and /exit alias for /quit",
+	"description": "Personal Pi (pi-coding-agent) customizations: /usage, /credits, /exit, /effort",
 	"keywords": [
 		"pi-package"
 	],
 	"license": "MIT",
 	"peerDependencies": {
+		"@earendil-works/pi-ai": "*",
 		"@earendil-works/pi-coding-agent": "*",
 		"@earendil-works/pi-tui": "*"
 	}
