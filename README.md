@@ -1,65 +1,79 @@
-<h1>pi-tools</h1>
+# pi-tools
 
-<p>Personal <a href="https://pi.dev">Pi</a> (<code>@earendil-works/pi-coding-agent</code>) customizations, packaged so they can be installed on any machine with one command.</p>
+Personal [Pi](https://pi.dev) (`@earendil-works/pi-coding-agent`) customizations, packaged so they can be installed on any machine with one command.
 
-<h2>Contents</h2>
+## Install on another system
 
-<table>
-<thead><tr><th>Resource</th><th>What it does</th></tr></thead>
-<tbody>
-<tr><td><code>extensions/usage.ts</code></td><td><code>/usage</code> — session cost and token report. <code>/usage</code> covers the current branch (what the model actually sees); <code>/usage all</code> includes every entry in the session file, including abandoned branches. Includes per-model breakdown, cache hit rate, blended $/M rate, and live context usage.</td></tr>
-<tr><td><code>extensions/exit-alias.ts</code></td><td><code>/exit</code> — alias for the built-in <code>/quit</code> (calls <code>ctx.shutdown()</code>).</td></tr>
-</tbody>
-</table>
-
-<h2>Install</h2>
-
-<pre><code># pinned to the v1 tag
+```bash
 pi install git:github.com/hydropump5/pi-tools@v1
+```
 
-# unpinned (tracks the default branch)
-pi install git:github.com/hydropump5/pi-tools
+Then confirm and activate:
 
-# try without touching settings
-pi -e git:github.com/hydropump5/pi-tools@v1</code></pre>
+```bash
+pi list          # shows git:github.com/hydropump5/pi-tools@v1
+# in an already-open session: /reload   (or just restart pi)
+```
 
-<p>Then <code>pi list</code> to confirm, and <code>/reload</code> in an open session to pick the extensions up.</p>
+Variants:
 
-<h2>Update</h2>
+```bash
+pi install git:github.com/hydropump5/pi-tools@v1     # pinned to the v1 tag (recommended)
+pi install git:github.com/hydropump5/pi-tools        # tracks the default branch
+pi -e git:github.com/hydropump5/pi-tools@v1         # try once, without writing settings
+pi install git:github.com/hydropump5/pi-tools -l    # opt a single project in via .pi/settings.json
+```
 
-<pre><code>pi update git:github.com/hydropump5/pi-tools   # one package
-pi update --extensions                          # every installed package</code></pre>
+The repo is public, so no GitHub credentials are needed. Pi runs git with `GIT_TERMINAL_PROMPT=0`, so if you ever make this repo private, each machine needs a git credential helper (`gh auth setup-git`) or an ssh agent *before* installing.
 
-<p>A pinned git ref (tag or commit) is not moved by an update; to follow new work, re-install with the new tag or drop the ref.</p>
+## Contents
 
-<h2>Do not double-load</h2>
+| Resource | What it does |
+| --- | --- |
+| `extensions/usage.ts` | `/usage` — session cost and token report. `/usage` covers the current branch (what the model actually sees); `/usage all` includes every entry in the session file, including abandoned branches. Per-model breakdown, cache hit rate, blended $/M rate, and live context usage. |
+| `extensions/exit-alias.ts` | `/exit` — alias for the built-in `/quit` (calls `ctx.shutdown()`). |
 
-<p>Once this package is installed, do not also keep copies in <code>~/.pi/agent/extensions/</code> — the same command or handler would be registered twice. The package is the single source of truth; edit here, commit, then <code>pi update</code>.</p>
+## Update
 
-<h2>Settings are not part of the package</h2>
+```bash
+pi update git:github.com/hydropump5/pi-tools   # one package
+pi update --extensions                          # every installed package
+```
 
-<p>Packages carry extensions, skills, prompt templates, and themes only. Model defaults and other preferences live in <code>~/.pi/agent/settings.json</code> and must be copied by hand. <code>settings.example.json</code> holds the personal defaults used alongside this package.</p>
+A pinned git ref (tag or commit) is not moved by an update; to follow new work, re-install with the new tag or drop the ref.
 
-<p>Never commit <code>auth.json</code> or anything else holding credentials.</p>
+## Do not double-load
 
-<h2>Development</h2>
+Once this package is installed, do not also keep copies in `~/.pi/agent/extensions/` — the same command or handler would be registered twice. The package is the single source of truth: edit here, commit, then `pi update`.
 
-<pre><code># load the working tree without installing it
+## Settings are not part of the package
+
+Packages carry extensions, skills, prompt templates, and themes only. Model defaults and other preferences live in `~/.pi/agent/settings.json` and must be copied by hand. `settings.example.json` holds the personal defaults used alongside this package.
+
+Never commit `auth.json` or anything else holding credentials.
+
+## Development
+
+```bash
+# load the working tree without installing it
 pi -e ./extensions/usage.ts
 
 # or install the local checkout (loaded in place, no copy)
-pi install ./</code></pre>
+pi install ./
+```
 
-<p>Extensions are TypeScript run through jiti, so no build step is needed. Host packages (<code>@earendil-works/pi-coding-agent</code>, <code>@earendil-works/pi-tui</code>) are supplied by Pi and declared as <code>peerDependencies</code> — never add them to <code>dependencies</code> or bundle them.</p>
+Extensions are TypeScript run through jiti, so there is no build step. Host packages (`@earendil-works/pi-coding-agent`, `@earendil-works/pi-tui`) are supplied by Pi and declared as `peerDependencies` — never add them to `dependencies` or bundle them.
 
-<h2>Layout</h2>
+## Layout
 
-<pre><code>pi-tools/
+```text
+pi-tools/
 ├── package.json            # name, version, keywords, peerDependencies
 ├── settings.example.json   # personal settings template (not auto-applied)
 ├── CHANGELOG.md
 └── extensions/
     ├── exit-alias.ts
-    └── usage.ts</code></pre>
+    └── usage.ts
+```
 
-<p>Conventional directories are discovered automatically; no <code>pi</code> manifest is needed while resources live in <code>extensions/</code>, <code>skills/</code>, <code>prompts/</code>, and <code>themes/</code>.</p>
+Conventional directories are discovered automatically; no `pi` manifest is needed while resources live in `extensions/`, `skills/`, `prompts/`, and `themes/`.
