@@ -35,6 +35,25 @@ The repo is public, so no GitHub credentials are needed. Pi runs git with `GIT_T
 | `extensions/effort.ts` | `/effort [level]` — alias for the built-in `/thinking`: pick a level from a selector or set it directly (`off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`). Session-scoped, like `/thinking <level>`. |
 | `extensions/exit-alias.ts` | `/exit` — alias for the built-in `/quit` (calls `ctx.shutdown()`). |
 
+## Recommended packages
+
+Third-party Pi packages I use alongside this one. They are **not** part of this repo, not written by me, and not reviewed here — treat them like any other code that runs with your permissions. Try one with `pi -e …` before installing, and pin a version when you do.
+
+| Package | What it adds | Install |
+| --- | --- | --- |
+| [pi-web-access](https://github.com/nicobailon/pi-web-access) | Web search, URL fetching, GitHub repo cloning, PDF extraction, and YouTube video understanding. | `pi install npm:pi-web-access` |
+| [pi-subagents](https://github.com/nicobailon/pi-subagents) | Single-agent delegation and scripted multi-agent workflows. | `pi install npm:pi-subagents` |
+| [pi-mcp-adapter](https://github.com/nicobailon/pi-mcp-adapter) | MCP (Model Context Protocol) adapter extension. | `pi install npm:pi-mcp-adapter` |
+| [pi-claude-bridge](https://github.com/elidickinson/pi-claude-bridge) | Uses Claude Code (via the Agent SDK) as a model provider. | `pi install npm:pi-claude-bridge` |
+| [pi-memory](https://github.com/jayzeng/pi-memory) | Memory with semantic search across daily logs. | `pi install npm:pi-memory` |
+| [@juicesharp/rpiv-todo](https://github.com/juicesharp/rpiv-mono) | A todo list for the model, rendered as a live overlay that survives `/reload`. | `pi install npm:@juicesharp/rpiv-todo` |
+| [@plannotator/pi-extension](https://github.com/backnotprop/plannotator) | Interactive plan review with annotations, including annotating agent messages. | `pi install npm:@plannotator/pi-extension` |
+| [cc-safety-net](https://github.com/kenryu42/cc-safety-net) | Blocks destructive commands and secret file access. | `pi install npm:cc-safety-net` |
+| [pi-deltabox](https://www.npmjs.com/package/pi-deltabox) | Agent-native sandbox sessions with diff/commit/abort. | `pi install npm:pi-deltabox` |
+
+Browse more at the [Pi package gallery](https://pi.dev/packages) or the npm keyword search for [`pi-package`](https://www.npmjs.com/search?q=keywords:pi-package). Descriptions above are taken from each package's own npm metadata.
+
+
 ## /credits credentials
 
 `/credits` calls `GET https://openrouter.ai/api/v1/credits` and reports remaining, purchased, and used credits. It resolves a token in this order:

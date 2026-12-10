@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.4.1]
+
+- README: add a "Recommended packages" section listing third-party Pi packages (pi-web-access, pi-subagents, pi-mcp-adapter, pi-claude-bridge, pi-memory, rpiv-todo, plannotator, cc-safety-net, pi-deltabox) with install commands.
+
 ## [1.4.0]
 
 - Add `/effort [level]` — alias for the built-in `/thinking`. Selector with no argument, direct set otherwise, using the same per-model level list and session-scoped change as `/thinking <level>`.
