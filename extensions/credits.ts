@@ -288,13 +288,49 @@ async function onboard(ctx: ExtensionCommandContext): Promise<ResolvedToken | un
 
 const STATUS_KEY = "credits";
 const STATUS_REFRESH_MS = 60_000;
+const STATUS_MODE_ENV = "PI_CREDITS_STATUS";
+
+/**
+ * When to show the footer:
+ *   auto (default) - only while the active model's provider is OpenRouter
+ *   always         - regardless of the active model
+ *   off            - never; /credits still works on demand
+ */
+type StatusMode = "auto" | "always" | "off";
+
+function statusMode(): StatusMode {
+	const raw = (process.env[STATUS_MODE_ENV] ?? "").trim().toLowerCase();
+	return raw === "always" || raw === "off" || raw === "auto" ? raw : "auto";
+}
+
+/** Providers whose spend is billed to the OpenRouter balance. */
+const OPENROUTER_PROVIDERS = new Set(["openrouter"]);
+
+/** Whether the footer should be visible for the active model. */
+function statusAllowed(ctx: ExtensionContext): boolean {
+	const mode = statusMode();
+	if (mode === "off") return false;
+	if (mode === "always") return true;
+	const provider = ctx.model?.provider;
+	return typeof provider === "string" && OPENROUTER_PROVIDERS.has(provider);
+}
+
 let lastStatusFetchAt = 0;
 let statusFetchInFlight: Promise<void> | undefined;
+let statusShown = false;
 
 /** Push the balance into the footer/status bar. */
 function setCreditStatus(ctx: ExtensionContext, totals: CreditTotals): void {
 	lastStatusFetchAt = Date.now();
+	statusShown = true;
 	ctx.ui.setStatus(STATUS_KEY, `credits ${fmtUsd(totals.totalCredits - totals.totalUsage)}`);
+}
+
+/** Drop the footer when it stops applying (model or mode changed). */
+function clearCreditStatus(ctx: ExtensionContext): void {
+	if (!statusShown) return;
+	statusShown = false;
+	ctx.ui.setStatus(STATUS_KEY, undefined);
 }
 
 /**
@@ -304,12 +340,22 @@ function setCreditStatus(ctx: ExtensionContext, totals: CreditTotals): void {
  */
 async function refreshStatus(ctx: ExtensionContext, force = false): Promise<void> {
 	if (statusFetchInFlight) return statusFetchInFlight;
+
+	if (!statusAllowed(ctx)) {
+		clearCreditStatus(ctx);
+		lastStatusFetchAt = 0;
+		return;
+	}
+
 	if (!force && Date.now() - lastStatusFetchAt < STATUS_REFRESH_MS) return;
 
 	statusFetchInFlight = (async () => {
 		try {
 			const resolved = await resolveToken(ctx);
-			if (!resolved) return;
+			if (!resolved) {
+				clearCreditStatus(ctx);
+				return;
+			}
 			const result = await fetchCredits(resolved.token);
 			if (result.ok) setCreditStatus(ctx, result.totals);
 		} finally {
@@ -340,7 +386,8 @@ async function showCredits(ctx: ExtensionCommandContext): Promise<void> {
 	}
 
 	const theme = (ctx.ui.theme as unknown as ReportTheme) ?? plainTheme;
-	setCreditStatus(ctx, result.totals);
+	if (statusAllowed(ctx)) setCreditStatus(ctx, result.totals);
+	else clearCreditStatus(ctx);
 	await showReport(ctx, buildReport(result.totals, resolved, ctx.mode === "tui" ? theme : plainTheme));
 }
 
@@ -388,7 +435,8 @@ export default function (pi: ExtensionAPI) {
 						ctx.ui.notify(`Could not read credits: ${result.message}`, "error");
 						return;
 					}
-					setCreditStatus(ctx, result.totals);
+					if (statusAllowed(ctx)) setCreditStatus(ctx, result.totals);
+					else clearCreditStatus(ctx);
 					await showReport(ctx, buildReport(result.totals, resolved, plainTheme));
 					return;
 				}
@@ -410,6 +458,12 @@ export default function (pi: ExtensionAPI) {
 	// per STATUS_REFRESH_MS after an agent response, since spending is what
 	// changes the number.
 	pi.on("session_start", async (_event, ctx) => {
+		await refreshStatus(ctx, true);
+	});
+
+	// Re-evaluate immediately when the active model changes: entering
+	// OpenRouter fetches, leaving it clears the footer.
+	pi.on("model_select", async (_event, ctx) => {
 		await refreshStatus(ctx, true);
 	});
 

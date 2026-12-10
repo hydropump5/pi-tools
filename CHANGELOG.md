@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.3.0]
+
+- Footer is now provider-aware: shown only while the active model's provider is `openrouter` (default `auto` mode), re-evaluated on model switch and cleared when leaving.
+- Add `PI_CREDITS_STATUS` override: `auto` (default), `always`, `off`. Documented in the README under "Footer status".
+
 ## [1.2.0]
 
 - `/credits` now also shows the remaining balance in the status line (`credits $4.53`).

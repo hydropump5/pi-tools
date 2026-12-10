@@ -31,7 +31,7 @@ The repo is public, so no GitHub credentials are needed. Pi runs git with `GIT_T
 | Resource | What it does |
 | --- | --- |
 | `extensions/usage.ts` | `/usage` — session cost and token report. `/usage` covers the current branch (what the model actually sees); `/usage all` includes every entry in the session file, including abandoned branches. Per-model breakdown, cache hit rate, blended $/M rate, and live context usage. |
-| `extensions/credits.ts` | `/credits` — remaining OpenRouter credits (see below), plus a `credits $4.53` footer status. |
+| `extensions/credits.ts` | `/credits` — remaining OpenRouter credits (see below), plus a `credits $4.53` footer status while an OpenRouter model is active. |
 | `extensions/exit-alias.ts` | `/exit` — alias for the built-in `/quit` (calls `ctx.shutdown()`). |
 
 ## /credits credentials
@@ -54,7 +54,25 @@ Nothing is hardcoded and nothing is committed: the saved key lives in the agent 
 
 ### Footer status
 
-The balance is also shown in the status line as `credits $4.53`. It is fetched once at session start and then at most once per minute after an agent response (that is when spending happens), so an idle Pi makes no requests. Failures are silent — a stale number beats a notification per turn — and `/credits` or `/credits setup` writes the footer immediately. The status is cleared on shutdown, so nothing lingers in the footer of the next session.
+The balance is also shown in the status line as `credits $4.53` **while the active model is an OpenRouter model**. It is fetched once at session start, again when you switch models, and then at most once per minute after an agent response (that is when spending happens), so an idle Pi makes no requests. Failures are silent — a stale number beats a notification per turn — and `/credits` or `/credits setup` writes the footer immediately. The footer is cleared when you leave OpenRouter, when no credential is available, and on shutdown.
+
+Override the visibility with the `PI_CREDITS_STATUS` environment variable:
+
+| `PI_CREDITS_STATUS` | Behavior |
+| --- | --- |
+| unset / `auto` | Show only while the active model's provider is `openrouter` (default). |
+| `always` | Show regardless of the active model, e.g. when your OpenRouter traffic goes through a custom provider name or you just want the balance always visible. |
+| `off` | Never show the footer. `/credits`, `/credits setup`, `/credits token`, and `/credits clear` still work. |
+
+```bash
+export PI_CREDITS_STATUS=always   # macOS/Linux, or set it in your shell profile
+```
+
+```powershell
+$env:PI_CREDITS_STATUS = "always"  # Windows PowerShell (session scope)
+```
+
+The variable is read at refresh time, so a `/reload` is enough to pick up a changed value in a running session. Anything other than `always`, `off`, or `auto` falls back to `auto`.
 
 ## Update
 
