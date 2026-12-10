@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.2.0]
+
+- `/credits` now also shows the remaining balance in the status line (`credits $4.53`).
+- Refreshes at session start and at most once a minute after an agent response; silent on failure; cleared on shutdown.
+
 ## [1.1.0]
 
 - Add `/credits` — remaining/purchased/used OpenRouter credits via `GET https://openrouter.ai/api/v1/credits`.

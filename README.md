@@ -31,7 +31,7 @@ The repo is public, so no GitHub credentials are needed. Pi runs git with `GIT_T
 | Resource | What it does |
 | --- | --- |
 | `extensions/usage.ts` | `/usage` — session cost and token report. `/usage` covers the current branch (what the model actually sees); `/usage all` includes every entry in the session file, including abandoned branches. Per-model breakdown, cache hit rate, blended $/M rate, and live context usage. |
-| `extensions/credits.ts` | `/credits` — remaining OpenRouter credits (see below). |
+| `extensions/credits.ts` | `/credits` — remaining OpenRouter credits (see below), plus a `credits $4.53` footer status. |
 | `extensions/exit-alias.ts` | `/exit` — alias for the built-in `/quit` (calls `ctx.shutdown()`). |
 
 ## /credits credentials
@@ -51,6 +51,10 @@ Nothing is hardcoded and nothing is committed: the saved key lives in the agent 
 | `/credits setup` | Paste, validate, and optionally save a key (also used to override a bad one). |
 | `/credits token` | Show which credential is in use, masked. |
 | `/credits clear` | Delete the saved key; `OPENROUTER_API_KEY` and Pi's store are untouched. |
+
+### Footer status
+
+The balance is also shown in the status line as `credits $4.53`. It is fetched once at session start and then at most once per minute after an agent response (that is when spending happens), so an idle Pi makes no requests. Failures are silent — a stale number beats a notification per turn — and `/credits` or `/credits setup` writes the footer immediately. The status is cleared on shutdown, so nothing lingers in the footer of the next session.
 
 ## Update
 

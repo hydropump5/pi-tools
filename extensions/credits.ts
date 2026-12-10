@@ -18,7 +18,7 @@
  */
 
 import { DynamicBorder, getAgentDir } from "@earendil-works/pi-coding-agent";
-import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Container, Text, matchesKey } from "@earendil-works/pi-tui";
 import { promises as fs } from "node:fs";
 import path from "node:path";
@@ -63,8 +63,10 @@ const number = (value: unknown): number | undefined => {
 
 const fmtUsd = (value: number): string => {
 	if (!Number.isFinite(value)) return "-";
-	if (Math.abs(value) < 1) return `$${value.toFixed(4)}`;
-	return `$${value.toFixed(2)}`;
+	const sign = value < 0 ? "-" : "";
+	const magnitude = Math.abs(value);
+	if (magnitude < 1) return `${sign}$${magnitude.toFixed(4)}`;
+	return `${sign}$${magnitude.toFixed(2)}`;
 };
 
 /** Show only enough of a key to recognize it. */
@@ -120,7 +122,7 @@ async function deleteSavedKey(): Promise<boolean> {
 	}
 }
 
-async function resolveToken(ctx: ExtensionCommandContext): Promise<ResolvedToken | undefined> {
+async function resolveToken(ctx: ExtensionContext): Promise<ResolvedToken | undefined> {
 	const fromEnv = process.env[ENV_VAR]?.trim();
 	if (fromEnv) return { token: fromEnv, source: "env" };
 
@@ -284,6 +286,40 @@ async function onboard(ctx: ExtensionCommandContext): Promise<ResolvedToken | un
 	return { token, source: "session" };
 }
 
+const STATUS_KEY = "credits";
+const STATUS_REFRESH_MS = 60_000;
+let lastStatusFetchAt = 0;
+let statusFetchInFlight: Promise<void> | undefined;
+
+/** Push the balance into the footer/status bar. */
+function setCreditStatus(ctx: ExtensionContext, totals: CreditTotals): void {
+	lastStatusFetchAt = Date.now();
+	ctx.ui.setStatus(STATUS_KEY, `credits ${fmtUsd(totals.totalCredits - totals.totalUsage)}`);
+}
+
+/**
+ * Refresh the footer, throttled so a long turn loop does not hammer the API.
+ * Failures stay quiet: /credits reports them, and a stale footer is better than
+ * a notification per turn.
+ */
+async function refreshStatus(ctx: ExtensionContext, force = false): Promise<void> {
+	if (statusFetchInFlight) return statusFetchInFlight;
+	if (!force && Date.now() - lastStatusFetchAt < STATUS_REFRESH_MS) return;
+
+	statusFetchInFlight = (async () => {
+		try {
+			const resolved = await resolveToken(ctx);
+			if (!resolved) return;
+			const result = await fetchCredits(resolved.token);
+			if (result.ok) setCreditStatus(ctx, result.totals);
+		} finally {
+			statusFetchInFlight = undefined;
+		}
+	})();
+
+	return statusFetchInFlight;
+}
+
 async function showCredits(ctx: ExtensionCommandContext): Promise<void> {
 	let resolved = await resolveToken(ctx);
 
@@ -304,6 +340,7 @@ async function showCredits(ctx: ExtensionCommandContext): Promise<void> {
 	}
 
 	const theme = (ctx.ui.theme as unknown as ReportTheme) ?? plainTheme;
+	setCreditStatus(ctx, result.totals);
 	await showReport(ctx, buildReport(result.totals, resolved, ctx.mode === "tui" ? theme : plainTheme));
 }
 
@@ -328,7 +365,7 @@ async function clearSaved(ctx: ExtensionCommandContext): Promise<void> {
 
 export default function (pi: ExtensionAPI) {
 	pi.registerCommand("credits", {
-		description: "Show remaining OpenRouter credits (/credits setup|token|clear)",
+		description: "Show remaining OpenRouter credits in the footer (/credits setup|token|clear)",
 		getArgumentCompletions: (prefix: string) => {
 			const items = [
 				{ value: "setup", label: "setup", description: "Paste and save an OpenRouter API key" },
@@ -351,6 +388,7 @@ export default function (pi: ExtensionAPI) {
 						ctx.ui.notify(`Could not read credits: ${result.message}`, "error");
 						return;
 					}
+					setCreditStatus(ctx, result.totals);
 					await showReport(ctx, buildReport(result.totals, resolved, plainTheme));
 					return;
 				}
@@ -366,5 +404,20 @@ export default function (pi: ExtensionAPI) {
 					ctx.ui.notify(`Unknown argument: ${args}. Try /credits, /credits setup, /credits token, or /credits clear.`, "warning");
 			}
 		},
+	});
+
+	// Keep the footer balance current: once at session start, then at most once
+	// per STATUS_REFRESH_MS after an agent response, since spending is what
+	// changes the number.
+	pi.on("session_start", async (_event, ctx) => {
+		await refreshStatus(ctx, true);
+	});
+
+	pi.on("agent_end", async (_event, ctx) => {
+		await refreshStatus(ctx);
+	});
+
+	pi.on("session_shutdown", (_event, ctx) => {
+		ctx.ui.setStatus(STATUS_KEY, undefined);
 	});
 }
