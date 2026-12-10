@@ -1,8 +1,12 @@
 # Changelog
 
+## [1.4.2]
+
+- README: trim "Recommended packages" to the starting five (pi-web-access, pi-subagents, pi-mcp-adapter, pi-claude-bridge, pi-memory); more get added over time.
+
 ## [1.4.1]
 
-- README: add a "Recommended packages" section listing third-party Pi packages (pi-web-access, pi-subagents, pi-mcp-adapter, pi-claude-bridge, pi-memory, rpiv-todo, plannotator, cc-safety-net, pi-deltabox) with install commands.
+- README: add a "Recommended packages" section for third-party Pi packages, with install commands.
 
 ## [1.4.0]
 
