@@ -1,3 +1,8 @@
 node_modules/
 *.log
 .DS_Store
+
+# Never commit credentials; the saved OpenRouter key lives in the agent config dir.
+credits.json
+.env
+</｜DSML｜ parameter

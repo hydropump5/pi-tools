@@ -31,7 +31,26 @@ The repo is public, so no GitHub credentials are needed. Pi runs git with `GIT_T
 | Resource | What it does |
 | --- | --- |
 | `extensions/usage.ts` | `/usage` — session cost and token report. `/usage` covers the current branch (what the model actually sees); `/usage all` includes every entry in the session file, including abandoned branches. Per-model breakdown, cache hit rate, blended $/M rate, and live context usage. |
+| `extensions/credits.ts` | `/credits` — remaining OpenRouter credits (see below). |
 | `extensions/exit-alias.ts` | `/exit` — alias for the built-in `/quit` (calls `ctx.shutdown()`). |
+
+## /credits credentials
+
+`/credits` calls `GET https://openrouter.ai/api/v1/credits` and reports remaining, purchased, and used credits. It resolves a token in this order:
+
+1. `OPENROUTER_API_KEY` environment variable.
+2. The key saved by `/credits setup` at `${PI_CODING_AGENT_DIR:-~/.pi/agent}/credits.json`, written mode `0600`.
+3. Pi's own OpenRouter credential — `pi auth login openrouter`, `auth.json`, or the provider env var — so an Pi that is already onboarded to OpenRouter needs no setup at all.
+4. A first-time prompt that validates the pasted key and offers to save it.
+
+Nothing is hardcoded and nothing is committed: the saved key lives in the agent config directory, never in this repository (`credits.json` is gitignored here as a belt-and-braces measure). Keys are validated before they are saved, masked (`sk-or-…7f20`) in every report, and never written to logs or session entries.
+
+| Command | Behavior |
+| --- | --- |
+| `/credits` | Show credits; prompts for a key on first use if none is available. |
+| `/credits setup` | Paste, validate, and optionally save a key (also used to override a bad one). |
+| `/credits token` | Show which credential is in use, masked. |
+| `/credits clear` | Delete the saved key; `OPENROUTER_API_KEY` and Pi's store are untouched. |
 
 ## Update
 
@@ -72,6 +91,7 @@ pi-tools/
 ├── settings.example.json   # personal settings template (not auto-applied)
 ├── CHANGELOG.md
 └── extensions/
+    ├── credits.ts
     ├── exit-alias.ts
     └── usage.ts
 ```

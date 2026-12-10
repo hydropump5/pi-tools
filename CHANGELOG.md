@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.1.0]
+
+- Add `/credits` — remaining/purchased/used OpenRouter credits via `GET https://openrouter.ai/api/v1/credits`.
+- Credential resolution: `OPENROUTER_API_KEY` → saved key (`~/.pi/agent/credits.json`, mode 0600) → Pi's OpenRouter credential → first-time prompt. No token is hardcoded or committed.
+- Subcommands: `/credits setup`, `/credits token`, `/credits clear`.
+
 ## [1.0.1]
 
 - README: added an "Install on another system" section up front, rewritten in plain Markdown.
