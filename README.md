@@ -98,6 +98,8 @@ pi update --extensions                          # every installed package
 
 A pinned git ref (tag or commit) is not moved by an update; to follow new work, re-install with the new tag or drop the ref.
 
+Deferred requests are tracked in [BACKLOG.md](BACKLOG.md).
+
 ## Do not double-load
 
 Once this package is installed, do not also keep copies in `~/.pi/agent/extensions/` — the same command or handler would be registered twice. The package is the single source of truth: edit here, commit, then `pi update`.
