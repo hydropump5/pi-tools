@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.5.0]
+
+- `/credits` shows Codex plan windows, percent-used bars and reset times, with a compact clickable Pi Web status and a CLI footer. Native OpenAI sign-in gets a usage-page link and an optional, separately authenticated Codex companion.
+- `/credits openrouter` and `/credits codex` request a specific report without switching models. OpenRouter setup, masked credential and clear commands are unchanged.
+- Isolate footer state between sessions, cancel late updates after switches, and keep background refreshes off the agent's critical path.
+
 ## [1.4.2]
 
 - README: trim "Recommended packages" to the starting five (pi-web-access, pi-subagents, pi-mcp-adapter, pi-claude-bridge, pi-memory); more get added over time.

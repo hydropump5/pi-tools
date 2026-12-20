@@ -1,12 +1,15 @@
 {
 	"name": "pi-tools",
-	"version": "1.4.2",
+	"version": "1.5.0",
 	"private": true,
 	"description": "Personal Pi (pi-coding-agent) customizations: /usage, /credits, /exit, /effort",
 	"keywords": [
 		"pi-package"
 	],
 	"license": "MIT",
+	"scripts": {
+		"test": "node --test tests/*.test.mjs"
+	},
 	"peerDependencies": {
 		"@earendil-works/pi-ai": "*",
 		"@earendil-works/pi-coding-agent": "*",

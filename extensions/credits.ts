@@ -1,13 +1,16 @@
 /**
- * /credits - remaining OpenRouter credits.
+ * /credits - active plan usage or OpenRouter balance.
  *
  * Usage:
- *   /credits          show remaining / purchased / used credits
+ *   /credits          refresh the active provider's report
+ *   /credits codex    check Pi's separate Codex login once
+ *   /credits companion on|off   use that plan for native OpenAI this session
+ *   /credits openrouter   show remaining / purchased / used credits
  *   /credits setup    paste an OpenRouter API key, optionally save it
  *   /credits token    show which credential is in use (masked)
  *   /credits clear    delete the saved key
  *
- * Credential resolution order:
+ * OpenRouter credential resolution order:
  *   1. OPENROUTER_API_KEY environment variable
  *   2. the key saved by /credits setup (~/.pi/agent/credits.json, mode 0600)
  *   3. Pi's own OpenRouter credential (pi auth login openrouter, auth.json, env)
@@ -22,6 +25,7 @@ import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@e
 import { Container, Text, matchesKey } from "@earendil-works/pi-tui";
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { activePlan, fetchPlan, planReport, planStatus, USAGE_PAGE } from "./lib/plan-usage.ts";
 
 const CREDITS_URL = "https://openrouter.ai/api/v1/credits";
 const ENV_VAR = "OPENROUTER_API_KEY";
@@ -139,7 +143,7 @@ async function resolveToken(ctx: ExtensionContext): Promise<ResolvedToken | unde
 	return undefined;
 }
 
-async function fetchCredits(token: string): Promise<FetchResult> {
+async function fetchCredits(token: string, signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS)): Promise<FetchResult> {
 	let response: Response;
 	try {
 		response = await fetch(CREDITS_URL, {
@@ -148,23 +152,15 @@ async function fetchCredits(token: string): Promise<FetchResult> {
 				Authorization: `Bearer ${token}`,
 				Accept: "application/json",
 			},
-			signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+			redirect: "error",
+			signal,
 		});
-	} catch (error) {
-		const message = error instanceof Error ? error.message : String(error);
-		return { ok: false, message: `request failed: ${message}` };
+	} catch {
+		return { ok: false, message: "request failed" };
 	}
 
+	if (!response.ok) return { ok: false, status: response.status, message: `HTTP ${response.status}` };
 	const body = await response.text().catch(() => "");
-
-	if (!response.ok) {
-		const detail = body.trim().slice(0, 200);
-		return {
-			ok: false,
-			status: response.status,
-			message: `HTTP ${response.status}${detail ? ` — ${detail}` : ""}`,
-		};
-	}
 
 	let payload: unknown;
 	try {
@@ -215,7 +211,7 @@ function buildReport(
 }
 
 /** TUI: scrollable-looking overlay, Enter/Esc closes. Other modes: plain text. */
-async function showReport(ctx: ExtensionCommandContext, lines: string[]): Promise<void> {
+async function showReport(ctx: ExtensionContext, lines: string[]): Promise<void> {
 	if (ctx.mode === "tui") {
 		await ctx.ui.custom<void>((_tui, theme, _keybindings, done) => {
 			const container = new Container();
@@ -249,7 +245,7 @@ async function showReport(ctx: ExtensionCommandContext, lines: string[]): Promis
  * First-time onboarding. Validates the pasted key against the credits
  * endpoint before offering to save it, so a typo never gets persisted.
  */
-async function onboard(ctx: ExtensionCommandContext): Promise<ResolvedToken | undefined> {
+async function onboard(ctx: ExtensionContext): Promise<{ resolved: ResolvedToken; totals: CreditTotals } | undefined> {
 	if (ctx.mode !== "tui" || !ctx.hasUI) {
 		ctx.ui.notify(
 			`No OpenRouter credential found. Set ${ENV_VAR}, run \`pi auth login openrouter\`, or run /credits setup in the interactive TUI.`,
@@ -279,23 +275,18 @@ async function onboard(ctx: ExtensionCommandContext): Promise<ResolvedToken | un
 	if (save) {
 		await writeSavedKey(token);
 		ctx.ui.notify(`Saved to ${savedKeyPath()}`, "info");
-		return { token, source: "saved" };
+		return { resolved: { token, source: "saved" }, totals: check.totals };
 	}
 
 	ctx.ui.notify("Using the key for this run only; it was not written to disk.", "info");
-	return { token, source: "session" };
+	return { resolved: { token, source: "session" }, totals: check.totals };
 }
 
-const STATUS_KEY = "credits";
+// Pi Web turns this status into a /credits button. The CLI just renders the text.
+const STATUS_KEY = "command:/credits";
 const STATUS_REFRESH_MS = 60_000;
 const STATUS_MODE_ENV = "PI_CREDITS_STATUS";
 
-/**
- * When to show the footer:
- *   auto (default) - only while the active model's provider is OpenRouter
- *   always         - regardless of the active model
- *   off            - never; /credits still works on demand
- */
 type StatusMode = "auto" | "always" | "off";
 
 function statusMode(): StatusMode {
@@ -303,93 +294,21 @@ function statusMode(): StatusMode {
 	return raw === "always" || raw === "off" || raw === "auto" ? raw : "auto";
 }
 
-/** Providers whose spend is billed to the OpenRouter balance. */
-const OPENROUTER_PROVIDERS = new Set(["openrouter"]);
+type Source = "openrouter" | "codex" | "native";
 
-/** Whether the footer should be visible for the active model. */
-function statusAllowed(ctx: ExtensionContext): boolean {
-	const mode = statusMode();
-	if (mode === "off") return false;
-	if (mode === "always") return true;
-	const provider = ctx.model?.provider;
-	return typeof provider === "string" && OPENROUTER_PROVIDERS.has(provider);
+function currentSource(ctx: ExtensionContext, companion: boolean): Source | undefined {
+	const plan = activePlan(ctx);
+	if (plan === "openai-codex") return "codex";
+	if (plan === "openai") return companion ? "codex" : "native";
+	if (ctx.model?.provider === "openrouter" || statusMode() === "always") return "openrouter";
 }
 
-let lastStatusFetchAt = 0;
-let statusFetchInFlight: Promise<void> | undefined;
-let statusShown = false;
-
-/** Push the balance into the footer/status bar. */
-function setCreditStatus(ctx: ExtensionContext, totals: CreditTotals): void {
-	lastStatusFetchAt = Date.now();
-	statusShown = true;
-	ctx.ui.setStatus(STATUS_KEY, `credits ${fmtUsd(totals.totalCredits - totals.totalUsage)}`);
-}
-
-/** Drop the footer when it stops applying (model or mode changed). */
-function clearCreditStatus(ctx: ExtensionContext): void {
-	if (!statusShown) return;
-	statusShown = false;
-	ctx.ui.setStatus(STATUS_KEY, undefined);
-}
-
-/**
- * Refresh the footer, throttled so a long turn loop does not hammer the API.
- * Failures stay quiet: /credits reports them, and a stale footer is better than
- * a notification per turn.
- */
-async function refreshStatus(ctx: ExtensionContext, force = false): Promise<void> {
-	if (statusFetchInFlight) return statusFetchInFlight;
-
-	if (!statusAllowed(ctx)) {
-		clearCreditStatus(ctx);
-		lastStatusFetchAt = 0;
-		return;
-	}
-
-	if (!force && Date.now() - lastStatusFetchAt < STATUS_REFRESH_MS) return;
-
-	statusFetchInFlight = (async () => {
-		try {
-			const resolved = await resolveToken(ctx);
-			if (!resolved) {
-				clearCreditStatus(ctx);
-				return;
-			}
-			const result = await fetchCredits(resolved.token);
-			if (result.ok) setCreditStatus(ctx, result.totals);
-		} finally {
-			statusFetchInFlight = undefined;
-		}
-	})();
-
-	return statusFetchInFlight;
-}
-
-async function showCredits(ctx: ExtensionCommandContext): Promise<void> {
-	let resolved = await resolveToken(ctx);
-
-	if (!resolved) {
-		resolved = await onboard(ctx);
-		if (!resolved) return;
-	}
-
-	const result = await fetchCredits(resolved.token);
-
-	if (!result.ok) {
-		const hint =
-			result.status === 401 || result.status === 403
-				? `\nThe credential from ${sourceLabel(resolved.source)} was rejected. Run /credits setup to use a different key, or /credits clear to forget it.`
-				: "";
-		ctx.ui.notify(`Could not read OpenRouter credits: ${result.message}${hint}`, "error");
-		return;
-	}
-
-	const theme = (ctx.ui.theme as unknown as ReportTheme) ?? plainTheme;
-	if (statusAllowed(ctx)) setCreditStatus(ctx, result.totals);
-	else clearCreditStatus(ctx);
-	await showReport(ctx, buildReport(result.totals, resolved, ctx.mode === "tui" ? theme : plainTheme));
-}
+const nativeHelp = [
+	"Sign in with ChatGPT does not expose plan percentages to Pi.",
+	USAGE_PAGE,
+	"Optional: /login openai-codex with the same account and workspace,",
+	"then /credits companion on to show that login's shared plan limits.",
+];
 
 async function showTokenSource(ctx: ExtensionCommandContext): Promise<void> {
 	const resolved = await resolveToken(ctx);
@@ -411,35 +330,116 @@ async function clearSaved(ctx: ExtensionCommandContext): Promise<void> {
 }
 
 export default function (pi: ExtensionAPI) {
+	// Pi Web shares the loaded module between sessions, not the extension factory.
+	let companion = process.env.PI_CREDITS_CODEX_COMPANION === "1";
+	const pending = new Map<Source, AbortController>();
+	let lastRefresh = -Infinity;
+
+	function clear(ctx: ExtensionContext) {
+		for (const request of pending.values()) request.abort();
+		pending.clear();
+		lastRefresh = -Infinity;
+		ctx.ui.setStatus(STATUS_KEY, undefined);
+	}
+
+	// Background events never prompt, never wait on the network, and are throttled
+	// even on failure. A command supersedes an automatic refresh immediately.
+	async function refresh(ctx: ExtensionContext, command?: "refresh" | "openrouter" | "codex" | "setup") {
+		const active = currentSource(ctx, companion);
+		const requested = command === "setup" ? "openrouter" : command;
+		const source = !requested || requested === "refresh" ? active : requested;
+		const footer = source === active && statusMode() !== "off";
+		if (!command && (!footer || !source)) return;
+		if (!source) {
+			ctx.ui.notify("No plan usage available for this model. Use /credits openrouter for your balance.", "info");
+			return;
+		}
+		if (!command && (pending.has(source) || Date.now() - lastRefresh < STATUS_REFRESH_MS)) return;
+		pending.get(source)?.abort();
+		const request = new AbortController();
+		pending.set(source, request);
+		if (footer) lastRefresh = Date.now();
+		const networkSignal = () => AbortSignal.any([request.signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]);
+		const status = (text: string | undefined) => {
+			if (footer && !request.signal.aborted) ctx.ui.setStatus(STATUS_KEY, text);
+		};
+		try {
+			if (source === "native") {
+				status("ChatGPT usage · /credits");
+				if (command) await showReport(ctx, nativeHelp);
+				return;
+			}
+			if (source === "codex") {
+				const result = await fetchPlan(ctx, networkSignal());
+				if (request.signal.aborted) return;
+				if (!result.ok) {
+					status("Codex usage unavailable · /credits");
+					if (command) ctx.ui.notify(`${result.message}\n${USAGE_PAGE}`, "warning");
+					return;
+				}
+				status(planStatus(result.windows));
+				if (command) await showReport(ctx, planReport(result.windows, ctx.model?.provider !== "openai-codex"));
+				return;
+			}
+
+			let resolved = command === "setup" ? undefined : await resolveToken(ctx);
+			if (request.signal.aborted) return;
+			let totals: CreditTotals;
+			if (resolved) {
+				const result = await fetchCredits(resolved.token, networkSignal());
+				if (request.signal.aborted) return;
+				if (!result.ok) {
+					const hint = result.status === 401 || result.status === 403 ? " Try /credits setup or /credits clear." : "";
+					if (command) ctx.ui.notify(`Could not read OpenRouter credits: ${result.message}${hint}`, "error");
+					return;
+				}
+				totals = result.totals;
+			} else {
+				if (!command) return status(undefined);
+				const setup = await onboard(ctx);
+				if (!setup || request.signal.aborted) return;
+				({ resolved, totals } = setup);
+			}
+			status(`credits ${fmtUsd(totals.totalCredits - totals.totalUsage)}`);
+			if (command) await showReport(ctx, buildReport(totals, resolved, ctx.mode === "tui" ? ctx.ui.theme : plainTheme));
+		} finally {
+			if (pending.get(source) === request) pending.delete(source);
+		}
+	}
+
 	pi.registerCommand("credits", {
-		description: "Show remaining OpenRouter credits in the footer (/credits setup|token|clear)",
+		description: "Show active plan usage or OpenRouter credits (/credits codex|companion on|off|openrouter|setup|token|clear)",
 		getArgumentCompletions: (prefix: string) => {
 			const items = [
+				{ value: "refresh", label: "refresh", description: "Refresh the active provider's report" },
+				{ value: "codex", label: "codex", description: "Read the Codex login's plan once" },
+				{ value: "companion on", label: "companion on", description: "Use a separate Codex login for OpenAI plan usage this session" },
+				{ value: "companion off", label: "companion off", description: "Stop using companion plan usage this session" },
+				{ value: "openrouter", label: "openrouter", description: "Show OpenRouter balance" },
 				{ value: "setup", label: "setup", description: "Paste and save an OpenRouter API key" },
-				{ value: "token", label: "token", description: "Show which credential is in use (masked)" },
+				{ value: "token", label: "token", description: "Show the OpenRouter credential source (masked)" },
 				{ value: "clear", label: "clear", description: "Delete the saved key" },
 			];
 			const filtered = items.filter((item) => item.value.startsWith(prefix.trim()));
 			return filtered.length > 0 ? filtered : null;
 		},
 		handler: async (args, ctx) => {
-			switch ((args ?? "").trim().toLowerCase()) {
-				case "":
-					await showCredits(ctx);
-					return;
-				case "setup": {
-					const resolved = await onboard(ctx);
-					if (!resolved) return;
-					const result = await fetchCredits(resolved.token);
-					if (!result.ok) {
-						ctx.ui.notify(`Could not read credits: ${result.message}`, "error");
-						return;
+			const action = (args ?? "").trim().toLowerCase() || "refresh";
+			switch (action) {
+				case "refresh":
+				case "codex":
+				case "openrouter":
+				case "setup":
+					return refresh(ctx, action);
+				case "companion on":
+				case "companion off":
+					companion = action === "companion on";
+					ctx.ui.notify(`Codex companion ${companion ? "enabled" : "disabled"} for this session.`, "info");
+					if (activePlan(ctx) === "openai") {
+						clear(ctx);
+						return refresh(ctx, "refresh");
 					}
-					if (statusAllowed(ctx)) setCreditStatus(ctx, result.totals);
-					else clearCreditStatus(ctx);
-					await showReport(ctx, buildReport(result.totals, resolved, plainTheme));
 					return;
-				}
 				case "token":
 				case "status":
 					await showTokenSource(ctx);
@@ -449,29 +449,20 @@ export default function (pi: ExtensionAPI) {
 					await clearSaved(ctx);
 					return;
 				default:
-					ctx.ui.notify(`Unknown argument: ${args}. Try /credits, /credits setup, /credits token, or /credits clear.`, "warning");
+					ctx.ui.notify("Try /credits, /credits codex, /credits companion on|off, /credits openrouter, setup, token or clear.", "warning");
 			}
 		},
 	});
 
-	// Keep the footer balance current: once at session start, then at most once
-	// per STATUS_REFRESH_MS after an agent response, since spending is what
-	// changes the number.
-	pi.on("session_start", async (_event, ctx) => {
-		await refreshStatus(ctx, true);
+	function background(ctx: ExtensionContext, reset = false) {
+		if (reset) clear(ctx);
+		if (ctx.hasUI) void refresh(ctx).catch(() => {});
+	}
+	pi.on("session_start", (_event, ctx) => {
+		companion = process.env.PI_CREDITS_CODEX_COMPANION === "1";
+		background(ctx, true);
 	});
-
-	// Re-evaluate immediately when the active model changes: entering
-	// OpenRouter fetches, leaving it clears the footer.
-	pi.on("model_select", async (_event, ctx) => {
-		await refreshStatus(ctx, true);
-	});
-
-	pi.on("agent_end", async (_event, ctx) => {
-		await refreshStatus(ctx);
-	});
-
-	pi.on("session_shutdown", (_event, ctx) => {
-		ctx.ui.setStatus(STATUS_KEY, undefined);
-	});
+	pi.on("model_select", (_event, ctx) => background(ctx, true));
+	pi.on("agent_end", (_event, ctx) => background(ctx));
+	pi.on("session_shutdown", (_event, ctx) => clear(ctx));
 }
